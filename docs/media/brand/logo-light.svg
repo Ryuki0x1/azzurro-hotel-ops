@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="448" height="264" viewBox="0 0 448 264" role="img">
+  <title>Azzurro Hotel Ops</title>
+  <g transform="translate(152 8) scale(2.25)" fill="#0f172a">
+    <polygon points="2,52 26,4 34,4 34,16 24,36 24,52"/>
+    <polygon points="62,52 38,4 30,4 30,16 40,36 40,52"/>
+    <rect x="20" y="32" width="24" height="8"/>
+    <rect x="2" y="52" width="60" height="8" fill="#0ea5e9"/>
+  </g>
+  <g font-family="Segoe UI, Inter, system-ui, -apple-system, sans-serif" text-anchor="middle">
+    <text x="224" y="206" fill="#0f172a" font-size="42" font-weight="700" letter-spacing="-1.4">Azzurro Hotel Ops</text>
+    <text x="224" y="232" fill="#475569" font-size="13" font-weight="500" letter-spacing="4.1">AUTONOMOUS OPERATIONS ENGINE</text>
+  </g>
+</svg>

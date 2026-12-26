@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Azzurro Hotel Ops Console</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to operations grid</a>
+
+    <!-- Top Status Bar -->
+    <header class="topbar" role="banner">
+      <div class="topbar-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+            <rect x="2" y="2" width="24" height="24" rx="6" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.6" />
+            <path d="M9 20L14 8L19 20M10.8 16H17.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1 class="brand-title">Azzurro Hotel Ops</h1>
+          <div class="brand-sub">
+            <span id="run-id-badge" class="mono muted">RUN —</span>
+            <span id="run-state-badge" class="state-chip state-chip-muted">INIT</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-clock" aria-label="Hotel clock and simulation speed">
+        <div class="clock-row">
+          <span id="hotel-clock" class="clock-time mono tabular">--:--</span>
+          <span id="sim-speed" class="sim-speed mono tabular" title="Simulation speed (hotel minutes per real second)">— min/s</span>
+        </div>
+        <div class="day-progress" aria-hidden="true">
+          <div id="day-progress-fill" class="day-progress-fill"></div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div id="connection-pill" class="status-pill status-connecting" role="status" aria-live="polite" title="SSE stream connection status">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="connection-label">Connecting</span>
+        </div>
+
+        <button
+          id="auto-mode-toggle"
+          type="button"
+          class="mode-toggle mode-paused"
+          aria-pressed="false"
+          disabled
+          title="Toggle autonomous engine actions (pause_auto / resume_auto)"
+        >
+          <span class="mode-dot" aria-hidden="true"></span>
+          <span id="auto-mode-label">Mode: —</span>
+        </button>
+
+        <div id="rate-pill" class="telemetry-pill" title="Hotel API rate limiter telemetry">
+          <span class="telemetry-label">API</span>
+          <span id="rate-tokens" class="mono tabular">—/—</span>
+          <span class="telemetry-sep">·</span>
+          <span id="rate-queued" class="mono tabular">Q:0</span>
+          <span id="rate-429" class="badge-429 badge-429-ok mono">429:0</span>
+        </div>
+
+        <div id="llm-pill" class="telemetry-pill" title="DeepSeek AI health and circuit breaker">
+          <span class="telemetry-label">LLM</span>
+          <span id="llm-model" class="mono truncate-sm">—</span>
+          <span id="llm-circuit" class="circuit-chip circuit-unknown">—</span>
+          <span id="llm-tokens" class="mono tabular muted">0t</span>
+          <span id="llm-fallbacks" class="mono tabular muted" title="Deterministic fallbacks">FB:0</span>
+        </div>
+
+        <a href="#alerts-strip" id="alerts-counter-pill" class="alerts-pill alerts-pill-ok" aria-label="Active SLA alerts count">
+          <span class="telemetry-label">SLA</span>
+          <span id="alerts-count" class="mono tabular">0</span>
+        </a>
+      </div>
+    </header>
+
+    <!-- Disconnected / Loading Banner -->
+    <div id="connection-banner" class="conn-banner" role="alert" hidden>
+      <span id="connection-banner-text">Disconnected from Ops Server. Attempting reconnect…</span>
+      <button id="retry-connect-btn" type="button" class="btn btn-sm btn-ghost">Retry now</button>
+    </div>
+
+    <main id="main-content" class="shell">
+      <!-- Prominent Notice Command Banner (hidden when no active/pending notice) -->
+      <section
+        id="notice-banner"
+        class="notice-banner"
+        aria-label="Active hotel notice command banner"
+        aria-live="assertive"
+        hidden
+      >
+        <div class="notice-banner-head">
+          <div class="notice-title-group">
+            <span id="notice-status-badge" class="badge badge-warn">NOTICE</span>
+            <h2 class="notice-heading">Active Operational Notice</h2>
+            <span id="notice-received-at" class="mono muted">—</span>
+            <span id="notice-deadline-chip" class="badge badge-deadline mono tabular" hidden>Deadline —</span>
+          </div>
+          <div id="notice-actions" class="notice-actions">
+            <button id="notice-execute-btn" type="button" class="btn btn-primary">Execute Plan</button>
+            <button id="notice-cancel-btn" type="button" class="btn btn-danger-outline">Cancel</button>
+            <div id="notice-quick-evac" class="quick-evac-group"></div>
+          </div>
+        </div>
+
+        <p id="notice-raw-text" class="notice-raw-text"></p>
+
+        <div id="notice-plan-body" class="notice-plan-grid">
+          <!-- Populated safely via DOM APIs -->
+        </div>
+
+        <details id="notice-details" class="notice-details" hidden>
+          <summary class="notice-details-summary">Plan reasoning &amp; execution log</summary>
+          <div class="notice-details-body">
+            <div id="notice-reasoning-wrap" class="notice-reasoning-wrap" hidden>
+              <div class="notice-subhead">Reasoning</div>
+              <p id="notice-reasoning" class="notice-reasoning"></p>
+            </div>
+            <div id="notice-exec-log-wrap" class="notice-log-wrap" hidden>
+              <div class="notice-subhead">Execution Log</div>
+              <ul id="notice-exec-log" class="notice-exec-log mono"></ul>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <!-- Active SLA Alerts Strip -->
+      <section id="alerts-strip" class="alerts-strip" aria-label="Active SLA alerts">
+        <div class="alerts-strip-head">
+          <span class="section-eyebrow">Active SLA Alerts</span>
+          <span id="alerts-strip-summary" class="mono muted">Waiting for snapshot…</span>
+        </div>
+        <div id="alerts-list" class="alerts-list" role="list">
+          <div class="alerts-empty">Connecting to hotel stream…</div>
+        </div>
+      </section>
+
+      <!-- Main Workspace Layout -->
+      <div class="workspace">
+        <!-- Left Primary Column -->
+        <div class="col-primary">
+          <!-- Fixed 4×5 Floor / Room Grid -->
+          <section class="panel" aria-label="Hotel floor and room matrix">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Floor Matrix (4×5)</h2>
+                <p class="panel-subtitle">Floors 4–1 · Rooms *01–*05 · Click any room to inspect or override</p>
+              </div>
+              <div id="room-legend" class="room-legend" aria-label="Room status counts">
+                <span class="legend-item"><span class="swatch swatch-clean"></span>Clean <strong id="cnt-clean" class="mono tabular">0</strong></span>
+                <span class="legend-item"><span class="swatch swatch-occupied"></span>Occ <strong id="cnt-occupied" class="mono tabular">0</strong></span>
+                <span class="legend-item"><span class="swatch swatch-dirty"></span>Dirty <strong id="cnt-dirty" class="mono tabular">0</strong></span>
+                <span class="legend-item"><span class="swatch swatch-cleaning"></span>Cleaning <strong id="cnt-cleaning" class="mono tabular">0</strong></span>
+                <span class="legend-item"><span class="swatch swatch-repair"></span>Repair <strong id="cnt-repair" class="mono tabular">0</strong></span>
+                <span class="legend-item"><span class="swatch swatch-blocked"></span>Blocked <strong id="cnt-blocked" class="mono tabular">0</strong></span>
+              </div>
+            </div>
+
+            <div id="room-matrix" class="room-matrix" role="grid" aria-label="20 hotel rooms arranged across 4 floors">
+              <!-- Static 4×5 skeleton rendered once by app.js and updated in-place for zero CLS -->
+            </div>
+          </section>
+
+          <!-- Bookings & Waiting Guests -->
+          <section class="panel" aria-label="Bookings and waiting guests">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Bookings &amp; Waiting Guests</h2>
+                <p class="panel-subtitle">Arrived guests prioritized with 30-min arrival SLA countdown</p>
+              </div>
+              <div class="segmented" role="tablist" aria-label="Filter bookings">
+                <button type="button" class="seg-btn active" data-booking-filter="active" role="tab" aria-selected="true">Active</button>
+                <button type="button" class="seg-btn" data-booking-filter="all" role="tab" aria-selected="false">All</button>
+                <button type="button" class="seg-btn" data-booking-filter="closed" role="tab" aria-selected="false">Closed</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Guest / ID</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Arrival / Wait</th>
+                    <th scope="col">Room &amp; Spec</th>
+                    <th scope="col">Comment &amp; Constraints</th>
+                  </tr>
+                </thead>
+                <tbody id="bookings-tbody">
+                  <tr>
+                    <td colspan="5" class="table-empty">Loading bookings…</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Live Event & Action Log -->
+          <section class="panel" aria-label="Live event and action log">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Live Event &amp; Action Log</h2>
+                <p class="panel-subtitle">Newest first · Filter by operational category</p>
+              </div>
+              <div class="log-controls">
+                <label class="sr-only" for="log-category-filter">Filter log category</label>
+                <select id="log-category-filter" class="input input-sm">
+                  <option value="all">All categories</option>
+                  <option value="notice">notice</option>
+                  <option value="guard">guard</option>
+                  <option value="override">override</option>
+                  <option value="assign">assign</option>
+                  <option value="clean">clean</option>
+                  <option value="repair">repair</option>
+                  <option value="reply">reply</option>
+                  <option value="ai">ai</option>
+                  <option value="event">event</option>
+                  <option value="api">api</option>
+                  <option value="engine">engine</option>
+                </select>
+                <span id="log-count" class="mono muted">0 entries</span>
+              </div>
+            </div>
+            <div id="log-list" class="log-list mono" role="log" aria-live="polite">
+              <div class="panel-empty">Waiting for log entries…</div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Right Secondary Column -->
+        <aside class="col-secondary" aria-label="Operations queues, triage, and manual controls">
+          <!-- Cleaning & Repair Queues -->
+          <section class="panel" aria-label="Cleaning and repair queues">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Cleaning &amp; Repair Queues</h2>
+                <p id="staff-capacity-label" class="panel-subtitle mono">Cleaners: 2 · Repair: 1</p>
+              </div>
+            </div>
+
+            <div class="slots-section">
+              <div class="queue-subhead">Active Staff Slots</div>
+              <div id="staff-slots" class="staff-slots">
+                <!-- 2 cleaner slots + 1 repair slot -->
+              </div>
+            </div>
+
+            <div class="queue-block">
+              <div class="queue-subhead">
+                <span>Cleaning Queue</span>
+                <span id="clean-queue-count" class="mono muted">0</span>
+              </div>
+              <ul id="clean-queue-list" class="queue-list">
+                <li class="panel-empty">No queued cleans</li>
+              </ul>
+            </div>
+
+            <div class="queue-block">
+              <div class="queue-subhead">
+                <span>Repair Queue</span>
+                <span id="repair-queue-count" class="mono muted">0</span>
+              </div>
+              <ul id="repair-queue-list" class="queue-list">
+                <li class="panel-empty">No queued repairs</li>
+              </ul>
+            </div>
+          </section>
+
+          <!-- Guest Messages & AI Triage Feed -->
+          <section class="panel" aria-label="Guest messages and AI triage feed">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Guest Messages &amp; Triage</h2>
+                <p id="messages-summary" class="panel-subtitle mono">0 total</p>
+              </div>
+              <div class="segmented" role="tablist" aria-label="Filter messages">
+                <button type="button" class="seg-btn active" data-msg-filter="all" role="tab" aria-selected="true">All</button>
+                <button type="button" class="seg-btn" data-msg-filter="pending" role="tab" aria-selected="false">Pending</button>
+                <button type="button" class="seg-btn" data-msg-filter="escalated" role="tab" aria-selected="false">Escalated</button>
+              </div>
+            </div>
+            <div id="messages-list" class="messages-list">
+              <div class="panel-empty">No guest messages yet</div>
+            </div>
+          </section>
+
+          <!-- Manual Override Drawer -->
+          <section id="override-drawer" class="panel panel-override" aria-label="Manual override controls">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title">Manual Override</h2>
+                <p class="panel-subtitle">Confirmed server actions only · No optimistic mutation</p>
+              </div>
+              <span id="selected-room-pill" class="badge badge-neutral mono">No room</span>
+            </div>
+
+            <div id="selected-room-detail" class="selected-room-detail" hidden>
+              <!-- Populated safely when a room is selected -->
+            </div>
+
+            <div class="override-tabs" role="tablist" aria-label="Manual override category">
+              <button type="button" id="tab-room" class="tab-btn active" role="tab" aria-selected="true" aria-controls="pane-room" data-override-tab="room">Room</button>
+              <button type="button" id="tab-floor" class="tab-btn" role="tab" aria-selected="false" aria-controls="pane-floor" data-override-tab="floor">Floor</button>
+              <button type="button" id="tab-reply" class="tab-btn" role="tab" aria-selected="false" aria-controls="pane-reply" data-override-tab="reply">Reply</button>
+            </div>
+
+            <!-- Room & Assignment Pane -->
+            <div id="pane-room" class="tab-pane" role="tabpanel" aria-labelledby="tab-room">
+              <div class="form-row">
+                <label class="field-label" for="ov-room-number">Room Number</label>
+                <select id="ov-room-number" class="input mono">
+                  <option value="">Select room…</option>
+                </select>
+              </div>
+
+              <div class="quick-btn-grid" role="group" aria-label="Room operational actions">
+                <button type="button" id="btn-ov-clean" class="btn btn-sm btn-secondary">Clean</button>
+                <button type="button" id="btn-ov-repair" class="btn btn-sm btn-secondary">Repair</button>
+                <button type="button" id="btn-ov-block-room" class="btn btn-sm btn-warn-outline">Block Room</button>
+                <button type="button" id="btn-ov-unblock-room" class="btn btn-sm btn-ghost">Unblock</button>
+              </div>
+
+              <div class="form-row">
+                <label class="field-label" for="ov-room-reason">Block / Assign Reason (optional)</label>
+                <input id="ov-room-reason" type="text" class="input" maxlength="200" placeholder="e.g. Water leak inspection / VIP hold" />
+              </div>
+
+              <hr class="divider" />
+
+              <form id="form-assign" class="override-form">
+                <div class="form-subhead">Assign / Move Booking</div>
+                <div class="form-row">
+                  <label class="field-label" for="ov-booking-id">Booking ID</label>
+                  <input id="ov-booking-id" type="text" class="input mono" list="bookings-datalist" placeholder="e.g. BK-101" required />
+                  <datalist id="bookings-datalist"></datalist>
+                </div>
+                <label class="checkbox-row">
+                  <input id="ov-allow-move" type="checkbox" />
+                  <span>Allow move (re-assign staying guest)</span>
+                </label>
+                <button type="submit" id="btn-ov-assign" class="btn btn-primary btn-full">Assign Booking to Room</button>
+              </form>
+            </div>
+
+            <!-- Floor Pane -->
+            <div id="pane-floor" class="tab-pane" role="tabpanel" aria-labelledby="tab-floor" hidden>
+              <div class="form-row">
+                <label class="field-label" for="ov-floor-number">Floor</label>
+                <select id="ov-floor-number" class="input mono">
+                  <option value="4">Floor 4 (401–405)</option>
+                  <option value="3">Floor 3 (301–305)</option>
+                  <option value="2">Floor 2 (201–205)</option>
+                  <option value="1">Floor 1 (101–105 · Step-free)</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label class="field-label" for="ov-floor-reason">Reason (optional)</label>
+                <input id="ov-floor-reason" type="text" class="input" maxlength="200" placeholder="e.g. Fire alarm / plumbing shutdown" />
+              </div>
+              <div class="stack-btn-group">
+                <button type="button" id="btn-ov-block-floor" class="btn btn-warn-outline">Block Floor</button>
+                <button type="button" id="btn-ov-unblock-floor" class="btn btn-ghost">Unblock Floor</button>
+                <button type="button" id="btn-ov-evacuate-floor" class="btn btn-danger">Evacuate Floor</button>
+              </div>
+            </div>
+
+            <!-- Reply Pane -->
+            <div id="pane-reply" class="tab-pane" role="tabpanel" aria-labelledby="tab-reply" hidden>
+              <form id="form-reply" class="override-form">
+                <div class="form-row">
+                  <label class="field-label" for="ov-message-id">Message ID</label>
+                  <input id="ov-message-id" type="text" class="input mono" list="messages-datalist" placeholder="Select or type message ID" required />
+                  <datalist id="messages-datalist"></datalist>
+                </div>
+                <div class="form-row">
+                  <label class="field-label" for="ov-reply-text">Reply Text</label>
+                  <textarea id="ov-reply-text" class="input textarea" rows="3" placeholder="Compose manual guest reply…" required></textarea>
+                </div>
+                <div class="form-row">
+                  <span class="field-label">Topics (select at least 1)</span>
+                  <div id="ov-topics-grid" class="topics-grid" role="group" aria-label="Message topics">
+                    <!-- Populated from MESSAGE_TOPICS -->
+                  </div>
+                </div>
+                <label class="checkbox-row">
+                  <input id="ov-reply-escalate" type="checkbox" />
+                  <span>Escalate to duty manager</span>
+                </label>
+                <button type="submit" id="btn-ov-reply" class="btn btn-primary btn-full">Send Manual Reply</button>
+              </form>
+            </div>
+
+            <div id="override-feedback" class="override-feedback" role="status" aria-live="polite" hidden></div>
+          </section>
+        </aside>
+      </div>
+    </main>
+
+    <!-- Non-shifting Toast Feedback Container -->
+    <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>

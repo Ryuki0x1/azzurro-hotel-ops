@@ -1,0 +1,12 @@
+services:
+  hotel:
+    build: .
+    env_file: .env
+    network_mode: host
+    init: true
+    volumes:
+      - ./data:/app/data
+      - ./runs:/app/runs
+    mem_limit: 512m
+    restart: unless-stopped
+    stop_grace_period: 30s

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img">
+  <title>Azzurro Hotel Ops</title>
+  <defs>
+    <linearGradient id="depth" x2="0" y2="1">
+      <stop stop-color="#0f1623"/>
+      <stop offset="1" stop-color="#070b12"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#depth)"/>
+  <g transform="translate(160 160) scale(11)" fill="#f1f5f9">
+    <polygon points="2,52 26,4 34,4 34,16 24,36 24,52"/>
+    <polygon points="62,52 38,4 30,4 30,16 40,36 40,52"/>
+    <rect x="20" y="32" width="24" height="8"/>
+    <rect x="2" y="52" width="60" height="8" fill="#38bdf8"/>
+  </g>
+</svg>
